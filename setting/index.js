@@ -27,11 +27,18 @@ AppSettingsPage({
       [
         Section(
           {
-            title: 'WearGemini v1 — Cấu hình AI'
+            title: 'WearGemini v1.1 — Cấu hình AI'
           },
           [
+            Text(
+              {
+                paragraph: true,
+                style: { color: '#475569', fontSize: '12px', marginBottom: '8px' }
+              },
+              'Google không cho app đồng hồ bên thứ 3 đăng nhập trực tiếp tài khoản gemini.google.com. Chỉ cần đăng nhập Google tại https://aistudio.google.com/apikey -> bấm "Create API key" (miễn phí) rồi dán 1 lần vào dưới:'
+            ),
             TextInput({
-              label: 'Gemini API Key (từ aistudio.google.com)',
+              label: 'Gemini API Key (miễn phí tại aistudio.google.com/apikey)',
               placeholder: 'AIza...',
               settingsKey: 'api_key',
               value: apiKey

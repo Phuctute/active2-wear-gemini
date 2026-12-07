@@ -2,11 +2,19 @@ import * as hmUI from '@zos/ui'
 import { BasePage } from '@zeppos/zml/base-page'
 import { setPageBrightTime, resetPageBrightTime } from '@zos/display'
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
+import { create, id, codec } from '@zos/media'
+import { statSync, openSync, readSync, closeSync, rmSync, O_RDONLY } from '@zos/fs'
+import { queryPermission, requestPermission } from '@zos/app'
 import { modelBadgeLabel, formatConversation } from '../utils/gemini'
+import { bytesToBase64 } from '../utils/ogg-opus'
 
 const SCREEN_SIZE = 466
 const VIEW_W = 298
 const TEXT_W = 286
+const VOICE_DATA_URI = 'data://voice_ask.opus'
+const VOICE_FS_CANDIDATES = ['voice_ask.opus', 'data://voice_ask.opus']
+const MAX_RECORD_SEC = 15
+const MAX_AUDIO_BYTES = 64 * 1024
 
 function drawGeminiSparkle(canvas) {
   canvas.clear({ x: 0, y: 0, w: 24, h: 24 })
@@ -22,6 +30,9 @@ Page(
     state: {
       history: [],
       busy: false,
+      recording: false,
+      recordSec: 0,
+      pendingVoiceSend: false,
       modelId: 'gemini-4-hydrogen',
       hasKey: true,
       lastError: '',
@@ -142,19 +153,33 @@ Page(
         }
       })
 
-      // Primary Voice / Keyboard Ask Button (x: 113, y: 362, w: 240, h: 52)
-      this.askBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 113,
+      // Bottom action bar inside safe circle (y: 362..412, x: 104..362, r_max <= 220.6px)
+      this.typeBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 104,
         y: 362,
-        w: 240,
-        h: 52,
-        radius: 26,
+        w: 106,
+        h: 50,
+        radius: 25,
+        normal_color: 0x1e293b,
+        press_color: 0x334155,
+        color: 0xe2e8f0,
+        text_size: 19,
+        text: 'Gõ chữ',
+        click_func: () => this.openPromptInput('')
+      })
+
+      this.micBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 220,
+        y: 362,
+        w: 142,
+        h: 50,
+        radius: 25,
         normal_color: 0x2563eb,
         press_color: 0x1d4ed8,
         color: 0xffffff,
-        text_size: 21,
-        text: 'Nói / Hỏi Gemini',
-        click_func: () => this.openPromptInput('')
+        text_size: 20,
+        text: 'Nói (Mic)',
+        click_func: () => this.toggleVoiceRecord()
       })
 
       this.renderChat()
@@ -162,6 +187,15 @@ Page(
     },
 
     onDestroy() {
+      this.stopRecordTimer()
+      this.state.pendingVoiceSend = false
+      if (this.state.recording && this.recorder) {
+        try {
+          this.recorder.stop()
+        } catch (e) {}
+      }
+      this.state.recording = false
+      this.cleanupVoiceFile()
       try {
         hmUI.deleteKeyboard()
       } catch (e) {}
@@ -197,27 +231,18 @@ Page(
     },
 
     openPromptInput(prefill) {
+      if (this.state.recording) {
+        hmUI.showToast({ text: 'Hãy dừng ghi âm trước' })
+        return
+      }
       if (this.state.busy) {
         hmUI.showToast({ text: 'Gemini đang trả lời...' })
         return
       }
-      let mode = hmUI.inputType ? hmUI.inputType.CHAR : 0
+      const mode = hmUI.inputType ? hmUI.inputType.CHAR : 0
       try {
-        if (
-          !prefill &&
-          hmUI.inputType &&
-          typeof hmUI.inputType.VOICE !== 'undefined' &&
-          hmUI.keyboard &&
-          typeof hmUI.keyboard.checkVoiceInputAvailable === 'function' &&
-          hmUI.keyboard.checkVoiceInputAvailable()
-        ) {
-          mode = hmUI.inputType.VOICE
-        }
-      } catch (e) {}
-
-      const launchKeyboard = (inputMode) => {
         hmUI.createKeyboard({
-          inputType: inputMode,
+          inputType: mode,
           text: prefill || '',
           onComplete: (_ele, res) => {
             try {
@@ -234,16 +259,199 @@ Page(
             } catch (e) {}
           }
         })
+      } catch (e) {
+        hmUI.showToast({ text: 'Không mở được bàn phím' })
+      }
+    },
+
+    stopRecordTimer() {
+      if (this.recordTimer) {
+        clearInterval(this.recordTimer)
+        this.recordTimer = null
+      }
+    },
+
+    cleanupVoiceFile() {
+      for (let i = 0; i < VOICE_FS_CANDIDATES.length; i++) {
+        try {
+          rmSync({ path: VOICE_FS_CANDIDATES[i] })
+        } catch (e) {}
+      }
+    },
+
+    readVoiceFileBytes() {
+      for (let i = 0; i < VOICE_FS_CANDIDATES.length; i++) {
+        const path = VOICE_FS_CANDIDATES[i]
+        try {
+          const info = statSync({ path })
+          if (info && info.size > 0) {
+            const readLen = Math.min(info.size, MAX_AUDIO_BYTES)
+            const fd = openSync({ path, flag: O_RDONLY })
+            if (fd < 0) continue
+            try {
+              const buf = new ArrayBuffer(readLen)
+              const bytesRead = readSync({ fd, buffer: buf })
+              const actual = typeof bytesRead === 'number' && bytesRead > 0 ? Math.min(readLen, bytesRead) : readLen
+              return new Uint8Array(buf, 0, actual)
+            } finally {
+              closeSync({ fd })
+            }
+          }
+        } catch (e) {}
+      }
+      return null
+    },
+
+    ensureRecorder() {
+      if (this.recorder) return this.recorder
+      const rec = create(id.RECORDER)
+      rec.addEventListener(rec.event.STOP, () => {
+        this.stopRecordTimer()
+        const shouldSend = this.state.pendingVoiceSend
+        this.state.recording = false
+        this.state.pendingVoiceSend = false
+        if (shouldSend) {
+          this.sendRecordedVoice()
+        } else {
+          this.renderChat()
+        }
+      })
+      this.recorder = rec
+      return rec
+    },
+
+    toggleVoiceRecord() {
+      if (this.state.busy) {
+        hmUI.showToast({ text: 'Gemini đang trả lời...' })
+        return
+      }
+      if (this.state.recording) {
+        this.finishVoiceRecording()
+        return
+      }
+      if (!this.state.hasKey) {
+        hmUI.showToast({ text: 'Cần dán API Key trong Zepp App' })
+        return
+      }
+      this.requestMicAndStart()
+    },
+
+    requestMicAndStart() {
+      try {
+        if (typeof queryPermission === 'function' && typeof requestPermission === 'function') {
+          const st = queryPermission({ permissions: ['device:os.audio'] })
+          if (Array.isArray(st) && st[0] === 0) {
+            const reqRes = requestPermission({
+              permissions: ['device:os.audio'],
+              callback: (res) => {
+                if (res && res[0] === 2) {
+                  this.startVoiceRecording()
+                } else {
+                  hmUI.showToast({ text: 'Chưa được cấp quyền micro' })
+                }
+              }
+            })
+            if (reqRes === 0) return
+            if (reqRes === 1) {
+              hmUI.showToast({ text: 'Chưa được cấp quyền micro' })
+              return
+            }
+          }
+        }
+      } catch (e) {}
+      this.startVoiceRecording()
+    },
+
+    startVoiceRecording() {
+      try {
+        setPageBrightTime({ brightTime: 120000 })
+      } catch (e) {}
+      this.cleanupVoiceFile()
+      let rec
+      try {
+        rec = this.ensureRecorder()
+        rec.setFormat(codec.OPUS, { target_file: VOICE_DATA_URI })
+        rec.start()
+      } catch (e) {
+        this.state.recording = false
+        this.state.pendingVoiceSend = false
+        this.state.lastError = 'Thiết bị chưa bật được micro.'
+        this.renderChat()
+        return
       }
 
-      try {
-        launchKeyboard(mode)
-      } catch (e) {
-        try {
-          launchKeyboard(hmUI.inputType ? hmUI.inputType.CHAR : 0)
-        } catch (err) {
-          hmUI.showToast({ text: 'Không mở được bàn phím' })
+      this.state.lastError = ''
+      this.state.recording = true
+      this.state.recordSec = 0
+      this.state.pendingVoiceSend = false
+      this.renderChat()
+
+      this.stopRecordTimer()
+      this.recordTimer = setInterval(() => {
+        if (!this.state.recording) {
+          this.stopRecordTimer()
+          return
         }
+        this.state.recordSec += 1
+        this.updateMicButtonLabel()
+        if (this.state.recordSec >= MAX_RECORD_SEC) {
+          this.finishVoiceRecording()
+        }
+      }, 1000)
+    },
+
+    finishVoiceRecording() {
+      if (!this.state.recording || this.state.pendingVoiceSend) return
+      this.stopRecordTimer()
+      this.state.pendingVoiceSend = true
+      try {
+        this.recorder.stop()
+      } catch (e) {
+        this.state.recording = false
+        this.state.pendingVoiceSend = false
+        this.sendRecordedVoice()
+      }
+    },
+
+    sendRecordedVoice() {
+      const bytes = this.readVoiceFileBytes()
+      this.cleanupVoiceFile()
+      if (!bytes || bytes.length < 16) {
+        this.state.lastError = 'Chưa thu được giọng nói. Bấm Nói (Mic) và thử nói rõ hơn.'
+        this.renderChat()
+        return
+      }
+      const audioB64 = bytesToBase64(bytes)
+      this.state.busy = true
+      this.state.lastError = ''
+      this.state.history = [...this.state.history.slice(-7), { role: 'user', text: '[Tin nhắn thoại]' }]
+      this.renderChat()
+
+      this.request({ method: 'ASK_GEMINI_AUDIO', params: { audioB64 } })
+        .then((res) => {
+          if (res) this.applyClientState(res)
+        })
+        .catch(() => {
+          this.state.busy = false
+          this.state.lastError = 'Mất kết nối hoặc file âm thanh quá dài.'
+          this.renderChat()
+        })
+    },
+
+    updateMicButtonLabel() {
+      if (!this.micBtn) return
+      if (this.state.recording) {
+        this.micBtn.setProperty(hmUI.prop.MORE, {
+          normal_color: 0xdc2626,
+          press_color: 0xb91c1c,
+          text: `Dừng (${this.state.recordSec}s)`
+        })
+      } else {
+        this.micBtn.setProperty(hmUI.prop.MORE, {
+          normal_color: 0x2563eb,
+          press_color: 0x1d4ed8,
+          text: this.state.busy ? 'Đang xử lý...' : 'Nói (Mic)'
+        })
       }
     },
 
@@ -280,11 +488,13 @@ Page(
 
     renderChat() {
       this.titleText.setProperty(hmUI.prop.TEXT, `Gemini ${modelBadgeLabel(this.state.modelId)}`)
-      this.askBtn.setProperty(hmUI.prop.TEXT, this.state.busy ? 'Đang trả lời...' : 'Nói / Hỏi Gemini')
+      this.updateMicButtonLabel()
 
       let body = formatConversation(this.state.history, this.state.busy ? 'pending' : '')
-      if (!this.state.hasKey) {
-        body = 'Chưa có Gemini API Key.\n\nMở Zepp App trên ĐT → WearGemini → Cài đặt để dán Key miễn phí (aistudio.google.com).'
+      if (this.state.recording) {
+        body = `Đang thu âm từ mic đồng hồ (${this.state.recordSec}/${MAX_RECORD_SEC}s)...\n\nHãy nói câu hỏi của bạn, sau đó bấm nút đỏ "Dừng" để gửi cho Gemini.`
+      } else if (!this.state.hasKey) {
+        body = 'Chưa có Gemini API Key.\n\nGoogle không hỗ trợ đăng nhập tài khoản web trực tiếp trên đồng hồ. Mở Zepp App → Thiết bị → Ứng dụng → WearGemini để dán API Key miễn phí từ aistudio.google.com/apikey.'
       } else if (this.state.lastError) {
         body = `${body}\n\n[Lỗi]: ${this.state.lastError}`
       }

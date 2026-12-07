@@ -5,6 +5,7 @@ import {
   extractInteractionText,
   stripMarkdownForWatch
 } from '../utils/gemini'
+import { base64ToBytes, bytesToBase64, zeppOpusToOggOpus } from '../utils/ogg-opus'
 
 const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1/interactions'
 const SYSTEM_PROMPT =
@@ -73,10 +74,10 @@ AppSideService(
       }
     },
 
-    async callInteractionsApi(apiKey, model, promptText, prevId) {
+    async callInteractionsApi(apiKey, model, inputPayload, prevId) {
       const payload = {
         model,
-        input: promptText,
+        input: inputPayload,
         system_instruction: SYSTEM_PROMPT,
         store: true
       }
@@ -102,7 +103,49 @@ AppSideService(
     async askGemini(promptText, resetChat = false) {
       const cleaned = String(promptText || '').trim()
       if (!cleaned) return this.buildClientState()
+      return this.runInteraction({
+        userDisplayText: cleaned,
+        apiInput: cleaned,
+        resetChat
+      })
+    },
 
+    async askGeminiAudio(rawOpusB64, resetChat = false) {
+      const rawBytes = base64ToBytes(rawOpusB64)
+      if (!rawBytes.length) {
+        this.state.lastError = 'Không nhận được dữ liệu ghi âm.'
+        this.saveHistory()
+        this.pushWatchState()
+        return this.buildClientState()
+      }
+      let oggB64 = ''
+      try {
+        const oggBytes = zeppOpusToOggOpus(rawBytes)
+        oggB64 = bytesToBase64(oggBytes)
+      } catch (err) {
+        this.state.lastError = err.message || 'Lỗi giải mã ghi âm'
+        this.saveHistory()
+        this.pushWatchState()
+        return this.buildClientState()
+      }
+      return this.runInteraction({
+        userDisplayText: '[Tin nhắn thoại]',
+        apiInput: [
+          {
+            type: 'text',
+            text: 'Nghe câu hỏi bằng giọng nói này và trả lời trực tiếp bằng tiếng Việt ngắn gọn, rõ ràng.'
+          },
+          {
+            type: 'audio',
+            data: oggB64,
+            mime_type: 'audio/ogg'
+          }
+        ],
+        resetChat
+      })
+    },
+
+    async runInteraction({ userDisplayText, apiInput, resetChat = false }) {
       const apiKey = this.getApiKey()
       if (!apiKey) {
         this.state.lastError = 'Chưa có Gemini API Key. Mở Zepp App → Cài đặt WearGemini để dán key.'
@@ -118,7 +161,7 @@ AppSideService(
 
       this.state.lastError = ''
       this.state.busy = true
-      this.state.history.push({ role: 'user', text: cleaned, ts: Date.now() })
+      this.state.history.push({ role: 'user', text: userDisplayText, ts: Date.now() })
       this.saveHistory()
       this.settings.setItem('gemini_status', 'Đang hỏi Gemini...')
       this.pushWatchState()
@@ -128,14 +171,14 @@ AppSideService(
         let result = await this.callInteractionsApi(
           apiKey,
           model,
-          cleaned,
+          apiInput,
           this.state.lastInteractionId
         )
 
         // Retry cleanly if previous_interaction_id expired or rejected (400)
         if (result.status === 400 && this.state.lastInteractionId) {
           this.state.lastInteractionId = ''
-          result = await this.callInteractionsApi(apiKey, model, cleaned, '')
+          result = await this.callInteractionsApi(apiKey, model, apiInput, '')
         }
 
         if (result.status === 401 || result.status === 403) {
@@ -210,6 +253,11 @@ AppSideService(
         }
         if (method === 'ASK_GEMINI') {
           const out = await this.askGemini(params.prompt, Boolean(params.newChat))
+          res(null, out)
+          return
+        }
+        if (method === 'ASK_GEMINI_AUDIO') {
+          const out = await this.askGeminiAudio(params.audioB64, Boolean(params.newChat))
           res(null, out)
           return
         }
