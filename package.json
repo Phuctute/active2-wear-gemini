@@ -1,0 +1,16 @@
+{
+  "name": "active2-wear-gemini",
+  "version": "1.0.0",
+  "description": "WearGemini — AI Assistant with Voice & Keyboard for Amazfit Active 2 (Zepp OS)",
+  "main": "app.js",
+  "scripts": {
+    "test": "node test/gemini.test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "^0.0.43"
+  }
+}
