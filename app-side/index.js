@@ -166,28 +166,28 @@ AppSideService(
       this.settings.setItem('gemini_status', 'Đang hỏi Gemini...')
       this.pushWatchState()
 
-      const primaryModel = this.getModelId()
-      const candidates = [primaryModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'].filter(
-        (m, idx, arr) => arr.indexOf(m) === idx
-      )
+      const model = this.getModelId()
+      const retryDelays = [0, 1500, 2500]
       try {
-        let usedModel = primaryModel
         let result = null
-        for (let i = 0; i < candidates.length; i++) {
-          usedModel = candidates[i]
+        let overloaded = false
+        for (let i = 0; i < retryDelays.length; i++) {
+          if (retryDelays[i] > 0) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelays[i]))
+          }
           result = await this.callInteractionsApi(
             apiKey,
-            usedModel,
+            model,
             apiInput,
             this.state.lastInteractionId
           )
           // Retry cleanly if previous_interaction_id expired or rejected (400)
           if (result.status === 400 && this.state.lastInteractionId) {
             this.state.lastInteractionId = ''
-            result = await this.callInteractionsApi(apiKey, usedModel, apiInput, '')
+            result = await this.callInteractionsApi(apiKey, model, apiInput, '')
           }
           const errMsg = (result.data && result.data.error && result.data.error.message) || ''
-          const overloaded =
+          overloaded =
             result.status === 503 ||
             result.status === 502 ||
             result.status === 504 ||
@@ -200,6 +200,9 @@ AppSideService(
         }
         if (result.status === 429) {
           throw new Error('Quá giới hạn lượt hỏi, thử lại sau vài giây.')
+        }
+        if (overloaded) {
+          throw new Error(`${model} đang quá tải tạm thời, thử lại sau vài giây.`)
         }
         if (result.status >= 400) {
           const msg = result.data && result.data.error && result.data.error.message
@@ -215,7 +218,7 @@ AppSideService(
           this.state.lastInteractionId = result.data.id
         }
         this.state.history.push({ role: 'model', text: stripMarkdownForWatch(reply), ts: Date.now() })
-        this.settings.setItem('gemini_status', `Đã trả lời (${usedModel})`)
+        this.settings.setItem('gemini_status', `Đã trả lời (${model})`)
       } catch (err) {
         this.state.lastError = err.message || 'Lỗi kết nối mạng'
         this.settings.setItem('gemini_status', `Lỗi: ${this.state.lastError}`)
