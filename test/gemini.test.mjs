@@ -63,23 +63,27 @@ const storedCrc =
 page0Copy[22] = page0Copy[23] = page0Copy[24] = page0Copy[25] = 0
 assert.equal(oggCrc32(page0Copy), storedCrc)
 
-// Verify circular screen corner bounds for 466x466 bottom dual buttons & chips
+// Verify circular screen corner bounds for 466x466 round layout (radius allowance accounts for pill/card corner radius)
 const boxes = [
-  [82, 318, 92, 36],
-  [180, 318, 106, 36],
-  [292, 318, 92, 36],
-  [104, 362, 106, 50],
-  [220, 362, 142, 50]
+  [138, 35, 22, 22, 0],
+  [276, 32, 50, 26, 13],
+  [64, 80, 338, 246, 28],
+  [74, 88, 318, 230, 0],
+  [82, 336, 122, 48, 24],
+  [214, 336, 170, 48, 24],
+  [134, 392, 94, 30, 15],
+  [238, 392, 94, 30, 15]
 ]
-for (const [x, y, w, h] of boxes) {
+for (const [x, y, w, h, radius] of boxes) {
+  const inset = (1 - Math.SQRT1_2) * radius
   for (const [cx, cy] of [
     [x, y],
     [x + w, y],
     [x, y + h],
     [x + w, y + h]
   ]) {
-    const r = Math.hypot(cx - 233, cy - 233)
-    assert.ok(r <= 223, `Corner (${cx},${cy}) radius ${r.toFixed(1)} exceeds 223px`)
+    const r = Math.hypot(cx - 233, cy - 233) - inset
+    assert.ok(r <= 221, `Corner (${cx},${cy}) effective radius ${r.toFixed(1)} exceeds 221px`)
   }
 }
 

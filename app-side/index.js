@@ -166,19 +166,33 @@ AppSideService(
       this.settings.setItem('gemini_status', 'Đang hỏi Gemini...')
       this.pushWatchState()
 
-      const model = this.getModelId()
+      const primaryModel = this.getModelId()
+      const candidates = [primaryModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'].filter(
+        (m, idx, arr) => arr.indexOf(m) === idx
+      )
       try {
-        let result = await this.callInteractionsApi(
-          apiKey,
-          model,
-          apiInput,
-          this.state.lastInteractionId
-        )
-
-        // Retry cleanly if previous_interaction_id expired or rejected (400)
-        if (result.status === 400 && this.state.lastInteractionId) {
-          this.state.lastInteractionId = ''
-          result = await this.callInteractionsApi(apiKey, model, apiInput, '')
+        let usedModel = primaryModel
+        let result = null
+        for (let i = 0; i < candidates.length; i++) {
+          usedModel = candidates[i]
+          result = await this.callInteractionsApi(
+            apiKey,
+            usedModel,
+            apiInput,
+            this.state.lastInteractionId
+          )
+          // Retry cleanly if previous_interaction_id expired or rejected (400)
+          if (result.status === 400 && this.state.lastInteractionId) {
+            this.state.lastInteractionId = ''
+            result = await this.callInteractionsApi(apiKey, usedModel, apiInput, '')
+          }
+          const errMsg = (result.data && result.data.error && result.data.error.message) || ''
+          const overloaded =
+            result.status === 503 ||
+            result.status === 502 ||
+            result.status === 504 ||
+            /high demand|overloaded|unavailable/i.test(errMsg)
+          if (!overloaded) break
         }
 
         if (result.status === 401 || result.status === 403) {
@@ -201,7 +215,7 @@ AppSideService(
           this.state.lastInteractionId = result.data.id
         }
         this.state.history.push({ role: 'model', text: stripMarkdownForWatch(reply), ts: Date.now() })
-        this.settings.setItem('gemini_status', `Đã trả lời (${model})`)
+        this.settings.setItem('gemini_status', `Đã trả lời (${usedModel})`)
       } catch (err) {
         this.state.lastError = err.message || 'Lỗi kết nối mạng'
         this.settings.setItem('gemini_status', `Lỗi: ${this.state.lastError}`)

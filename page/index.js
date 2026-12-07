@@ -2,27 +2,27 @@ import * as hmUI from '@zos/ui'
 import { BasePage } from '@zeppos/zml/base-page'
 import { setPageBrightTime, resetPageBrightTime } from '@zos/display'
 import { onGesture, offGesture, GESTURE_RIGHT } from '@zos/interaction'
-import { create, id, codec } from '@zos/media'
+import * as zosMedia from '@zos/media'
 import { statSync, openSync, readSync, closeSync, rmSync, O_RDONLY } from '@zos/fs'
 import { queryPermission, requestPermission } from '@zos/app'
 import { modelBadgeLabel, formatConversation } from '../utils/gemini'
 import { bytesToBase64 } from '../utils/ogg-opus'
 
 const SCREEN_SIZE = 466
-const VIEW_W = 298
-const TEXT_W = 286
+const VIEW_W = 318
+const TEXT_W = 308
 const VOICE_DATA_URI = 'data://voice_ask.opus'
 const VOICE_FS_CANDIDATES = ['voice_ask.opus', 'data://voice_ask.opus']
 const MAX_RECORD_SEC = 15
 const MAX_AUDIO_BYTES = 64 * 1024
 
 function drawGeminiSparkle(canvas) {
-  canvas.clear({ x: 0, y: 0, w: 24, h: 24 })
+  canvas.clear({ x: 0, y: 0, w: 22, h: 22 })
   canvas.setPaint({ color: 0x60a5fa, line_width: 3 })
-  canvas.drawLine({ x1: 12, y1: 2, x2: 12, y2: 22, color: 0x60a5fa })
-  canvas.drawLine({ x1: 2, y1: 12, x2: 22, y2: 12, color: 0x60a5fa })
-  canvas.drawCircle({ center_x: 12, center_y: 12, radius: 5, color: 0xa78bfa })
-  canvas.drawCircle({ center_x: 12, center_y: 12, radius: 2, color: 0xffffff })
+  canvas.drawLine({ x1: 11, y1: 2, x2: 11, y2: 20, color: 0x60a5fa })
+  canvas.drawLine({ x1: 2, y1: 11, x2: 20, y2: 11, color: 0x60a5fa })
+  canvas.drawCircle({ center_x: 11, center_y: 11, radius: 4, color: 0xa78bfa })
+  canvas.drawCircle({ center_x: 11, center_y: 11, radius: 2, color: 0xffffff })
 }
 
 Page(
@@ -60,31 +60,56 @@ Page(
         color: 0x000000
       })
 
-      // Top Header (y: 28..58, centered inside circle)
+      // Circular bezel track & live status halo (r = 231, inner edge 225px)
+      hmUI.createWidget(hmUI.widget.ARC, {
+        x: 2,
+        y: 2,
+        w: 462,
+        h: 462,
+        radius: 231,
+        start_angle: -90,
+        end_angle: 270,
+        line_width: 6,
+        color: 0x0f172a
+      })
+
+      this.statusArc = hmUI.createWidget(hmUI.widget.ARC, {
+        x: 2,
+        y: 2,
+        w: 462,
+        h: 462,
+        radius: 231,
+        start_angle: -135,
+        end_angle: -45,
+        line_width: 6,
+        color: 0x2563eb
+      })
+
+      // Upper chord header (y: 31..60, centered inside circle)
       const sparkle = hmUI.createWidget(hmUI.widget.CANVAS, {
-        x: 150,
-        y: 32,
-        w: 24,
-        h: 24
+        x: 138,
+        y: 35,
+        w: 22,
+        h: 22
       })
       drawGeminiSparkle(sparkle)
 
       this.titleText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 176,
-        y: 30,
-        w: 96,
+        x: 164,
+        y: 31,
+        w: 108,
         h: 28,
-        color: 0xffffff,
-        text_size: 20,
+        color: 0xf8fafc,
+        text_size: 21,
         align_h: hmUI.align.LEFT,
         align_v: hmUI.align.CENTER_V,
         text: 'Gemini H4'
       })
 
       hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 274,
-        y: 31,
-        w: 46,
+        x: 276,
+        y: 32,
+        w: 50,
         h: 26,
         radius: 13,
         normal_color: 0x1e293b,
@@ -95,71 +120,31 @@ Page(
         click_func: () => this.clearChat()
       })
 
-      // Scrollable Chat Reader Container (x: 84, y: 68, w: 298, h: 244)
+      // Wide equator chat card & scrollable reader (visual corner r <= 219.8px)
+      hmUI.createWidget(hmUI.widget.FILL_RECT, {
+        x: 64,
+        y: 80,
+        w: 338,
+        h: 246,
+        radius: 28,
+        color: 0x0b1220
+      })
+
       this.chatContainer = hmUI.createWidget(hmUI.widget.VIEW_CONTAINER, {
-        x: 84,
-        y: 68,
+        x: 74,
+        y: 88,
         w: VIEW_W,
-        h: 244
+        h: 230
       })
       this.chatText = null
 
-      // Quick-prompt chips (y: 318..354)
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 82,
-        y: 318,
-        w: 92,
-        h: 36,
-        radius: 18,
-        normal_color: 0x0f172a,
-        press_color: 0x1e293b,
-        color: 0x93c5fd,
-        text_size: 17,
-        text: 'Dịch Việt',
-        click_func: () => this.openPromptInput('Dịch sang tiếng Việt: ')
-      })
-
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 180,
-        y: 318,
-        w: 106,
-        h: 36,
-        radius: 18,
-        normal_color: 0x0f172a,
-        press_color: 0x1e293b,
-        color: 0x93c5fd,
-        text_size: 17,
-        text: 'Giải thích',
-        click_func: () => this.openPromptInput('Giải thích đơn giản: ')
-      })
-
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 292,
-        y: 318,
-        w: 92,
-        h: 36,
-        radius: 18,
-        normal_color: 0x0f172a,
-        press_color: 0x1e293b,
-        color: 0x93c5fd,
-        text_size: 17,
-        text: 'Tóm tắt',
-        click_func: () => {
-          if (this.state.history.length > 0) {
-            this.askQuestion('Tóm tắt 3 ý chính ngắn gọn nhất từ câu trả lời trên')
-          } else {
-            this.openPromptInput('Tóm tắt ngắn gọn: ')
-          }
-        }
-      })
-
-      // Bottom action bar inside safe circle (y: 362..412, x: 104..362, r_max <= 220.6px)
+      // Primary action row across wider lower chord (y: 336..384, r_max = 213.5px)
       this.typeBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 104,
-        y: 362,
-        w: 106,
-        h: 50,
-        radius: 25,
+        x: 82,
+        y: 336,
+        w: 122,
+        h: 48,
+        radius: 24,
         normal_color: 0x1e293b,
         press_color: 0x334155,
         color: 0xe2e8f0,
@@ -169,17 +154,52 @@ Page(
       })
 
       this.micBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 220,
-        y: 362,
-        w: 142,
-        h: 50,
-        radius: 25,
+        x: 214,
+        y: 336,
+        w: 170,
+        h: 48,
+        radius: 24,
         normal_color: 0x2563eb,
         press_color: 0x1d4ed8,
         color: 0xffffff,
         text_size: 20,
         text: 'Nói (Mic)',
         click_func: () => this.toggleVoiceRecord()
+      })
+
+      // Tapered quick-prompt chips hugging bottom circle curve (y: 392..422, r_max = 213.4px)
+      hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 134,
+        y: 392,
+        w: 94,
+        h: 30,
+        radius: 15,
+        normal_color: 0x0f172a,
+        press_color: 0x1e293b,
+        color: 0x93c5fd,
+        text_size: 15,
+        text: 'Dịch Việt',
+        click_func: () => this.openPromptInput('Dịch sang tiếng Việt: ')
+      })
+
+      hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 238,
+        y: 392,
+        w: 94,
+        h: 30,
+        radius: 15,
+        normal_color: 0x0f172a,
+        press_color: 0x1e293b,
+        color: 0x93c5fd,
+        text_size: 15,
+        text: 'Tóm tắt',
+        click_func: () => {
+          if (this.state.history.length > 0) {
+            this.askQuestion('Tóm tắt 3 ý chính ngắn gọn nhất từ câu trả lời trên')
+          } else {
+            this.openPromptInput('Tóm tắt ngắn gọn: ')
+          }
+        }
       })
 
       this.renderChat()
@@ -269,6 +289,22 @@ Page(
         clearInterval(this.recordTimer)
         this.recordTimer = null
       }
+      if (this.stopFallbackTimer) {
+        clearTimeout(this.stopFallbackTimer)
+        this.stopFallbackTimer = null
+      }
+    },
+
+    onRecorderStopped() {
+      this.stopRecordTimer()
+      const shouldSend = this.state.pendingVoiceSend
+      this.state.recording = false
+      this.state.pendingVoiceSend = false
+      if (shouldSend) {
+        this.sendRecordedVoice()
+      } else {
+        this.renderChat()
+      }
     },
 
     cleanupVoiceFile() {
@@ -304,18 +340,26 @@ Page(
 
     ensureRecorder() {
       if (this.recorder) return this.recorder
-      const rec = create(id.RECORDER)
-      rec.addEventListener(rec.event.STOP, () => {
-        this.stopRecordTimer()
-        const shouldSend = this.state.pendingVoiceSend
-        this.state.recording = false
-        this.state.pendingVoiceSend = false
-        if (shouldSend) {
-          this.sendRecordedVoice()
+      const createFn = zosMedia.create
+      const mediaId = zosMedia.id
+      if (typeof createFn !== 'function' || !mediaId || mediaId.RECORDER === undefined) {
+        throw new Error('Không tìm thấy RECORDER trong @zos/media')
+      }
+      const rec = createFn(mediaId.RECORDER)
+      if (!rec) {
+        throw new Error('create(RECORDER) trả về rỗng')
+      }
+      if (typeof rec.addEventListener === 'function') {
+        if (rec.event && rec.event.STOP !== undefined) {
+          rec.addEventListener(rec.event.STOP, () => this.onRecorderStopped())
         } else {
-          this.renderChat()
+          rec.addEventListener((ev) => {
+            if (ev === 'stop' || ev === 1 || (rec.event && ev === rec.event.STOP)) {
+              this.onRecorderStopped()
+            }
+          })
         }
-      })
+      }
       this.recorder = rec
       return rec
     },
@@ -367,15 +411,34 @@ Page(
         setPageBrightTime({ brightTime: 120000 })
       } catch (e) {}
       this.cleanupVoiceFile()
-      let rec
+      let step = 'init'
       try {
-        rec = this.ensureRecorder()
-        rec.setFormat(codec.OPUS, { target_file: VOICE_DATA_URI })
+        step = 'create'
+        const rec = this.ensureRecorder()
+        step = 'codec'
+        const opusCodec =
+          rec.codec && rec.codec.OPUS !== undefined
+            ? rec.codec.OPUS
+            : zosMedia.codec && zosMedia.codec.OPUS !== undefined
+              ? zosMedia.codec.OPUS
+              : undefined
+        if (typeof rec.setFormat === 'function' && opusCodec !== undefined) {
+          step = 'setFormat'
+          rec.setFormat(opusCodec, { target_file: VOICE_DATA_URI })
+        } else if (typeof rec.setFormat === 'function') {
+          throw new Error('Không thấy mã codec.OPUS')
+        }
+        if (typeof rec.prepare === 'function') {
+          step = 'prepare'
+          rec.prepare()
+        }
+        step = 'start'
         rec.start()
       } catch (e) {
         this.state.recording = false
         this.state.pendingVoiceSend = false
-        this.state.lastError = 'Thiết bị chưa bật được micro.'
+        const detail = e && e.message ? e.message : String(e || '')
+        this.state.lastError = `Mic (${step}): ${detail || 'Thiết bị từ chối ghi âm'}`
         this.renderChat()
         return
       }
@@ -404,12 +467,15 @@ Page(
       if (!this.state.recording || this.state.pendingVoiceSend) return
       this.stopRecordTimer()
       this.state.pendingVoiceSend = true
+      this.stopFallbackTimer = setTimeout(() => {
+        if (this.state.pendingVoiceSend) {
+          this.onRecorderStopped()
+        }
+      }, 700)
       try {
         this.recorder.stop()
       } catch (e) {
-        this.state.recording = false
-        this.state.pendingVoiceSend = false
-        this.sendRecordedVoice()
+        this.onRecorderStopped()
       }
     },
 
@@ -439,6 +505,24 @@ Page(
     },
 
     updateMicButtonLabel() {
+      if (this.statusArc) {
+        try {
+          if (this.state.recording) {
+            const sweep = Math.max(12, Math.round((this.state.recordSec / MAX_RECORD_SEC) * 360))
+            this.statusArc.setProperty(hmUI.prop.START_ANGLE, -90)
+            this.statusArc.setProperty(hmUI.prop.END_ANGLE, -90 + sweep)
+            this.statusArc.setProperty(hmUI.prop.COLOR, 0xef4444)
+          } else if (this.state.busy) {
+            this.statusArc.setProperty(hmUI.prop.START_ANGLE, -155)
+            this.statusArc.setProperty(hmUI.prop.END_ANGLE, -25)
+            this.statusArc.setProperty(hmUI.prop.COLOR, 0x60a5fa)
+          } else {
+            this.statusArc.setProperty(hmUI.prop.START_ANGLE, -135)
+            this.statusArc.setProperty(hmUI.prop.END_ANGLE, -45)
+            this.statusArc.setProperty(hmUI.prop.COLOR, 0x2563eb)
+          }
+        } catch (e) {}
+      }
       if (!this.micBtn) return
       if (this.state.recording) {
         this.micBtn.setProperty(hmUI.prop.MORE, {
@@ -492,9 +576,9 @@ Page(
 
       let body = formatConversation(this.state.history, this.state.busy ? 'pending' : '')
       if (this.state.recording) {
-        body = `Đang thu âm từ mic đồng hồ (${this.state.recordSec}/${MAX_RECORD_SEC}s)...\n\nHãy nói câu hỏi của bạn, sau đó bấm nút đỏ "Dừng" để gửi cho Gemini.`
+        body = `Đang thu âm (${this.state.recordSec}/${MAX_RECORD_SEC}s)...\n\nHãy nói câu hỏi rồi bấm nút đỏ "Dừng" để gửi.`
       } else if (!this.state.hasKey) {
-        body = 'Chưa có Gemini API Key.\n\nGoogle không hỗ trợ đăng nhập tài khoản web trực tiếp trên đồng hồ. Mở Zepp App → Thiết bị → Ứng dụng → WearGemini để dán API Key miễn phí từ aistudio.google.com/apikey.'
+        body = 'Chưa có Gemini API Key\n\nMở Zepp App trên ĐT → Thiết bị → WearGemini → Cài đặt để dán Key miễn phí từ aistudio.google.com/apikey.'
       } else if (this.state.lastError) {
         body = `${body}\n\n[Lỗi]: ${this.state.lastError}`
       }
@@ -502,18 +586,18 @@ Page(
       if (body === this.state.renderedContent && this.chatText) return
       this.state.renderedContent = body
 
-      let textH = 230
+      let textH = 222
       try {
         const layout = hmUI.getTextLayout(body, {
-          text_size: 22,
+          text_size: 21,
           text_width: TEXT_W,
           wrapped: 1
         })
         if (layout && typeof layout.height === 'number') {
-          textH = Math.max(230, layout.height + 24)
+          textH = Math.max(222, layout.height + 20)
         }
       } catch (e) {
-        textH = Math.max(230, Math.ceil(body.length / 22) * 30 + 40)
+        textH = Math.max(222, Math.ceil(body.length / 24) * 28 + 36)
       }
 
       if (this.chatText) {
@@ -524,12 +608,12 @@ Page(
       }
 
       this.chatText = this.chatContainer.createWidget(hmUI.widget.TEXT, {
-        x: 6,
+        x: 5,
         y: 4,
         w: TEXT_W,
         h: textH,
         color: 0xf1f5f9,
-        text_size: 22,
+        text_size: 21,
         align_h: hmUI.align.LEFT,
         align_v: hmUI.align.TOP,
         text_style: hmUI.text_style.WRAP,
