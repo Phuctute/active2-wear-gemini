@@ -7,7 +7,7 @@ import {
 } from '../utils/gemini'
 import { base64ToBytes, bytesToBase64, zeppOpusToOggOpus } from '../utils/ogg-opus'
 
-const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1/interactions'
+const INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 const SYSTEM_PROMPT =
   'Bạn là trợ lý AI Gemini trên đồng hồ thông minh Amazfit Active 2. Hãy trả lời bằng tiếng Việt súc tích, rõ ràng, đi thẳng vào trọng tâm (khoảng 40-120 từ trừ khi được hỏi chi tiết). Không dùng markdown phức tạp.'
 
