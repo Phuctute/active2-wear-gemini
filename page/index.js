@@ -388,18 +388,15 @@ Page(
             const reqRes = requestPermission({
               permissions: ['device:os.audio'],
               callback: (res) => {
-                if (res && res[0] === 2) {
+                if (res && res[0] !== 0) {
                   this.startVoiceRecording()
                 } else {
-                  hmUI.showToast({ text: 'Chưa được cấp quyền micro' })
+                  this.state.lastError = 'Chưa được cấp quyền Micro trên đồng hồ.'
+                  this.renderChat()
                 }
               }
             })
             if (reqRes === 0) return
-            if (reqRes === 1) {
-              hmUI.showToast({ text: 'Chưa được cấp quyền micro' })
-              return
-            }
           }
         }
       } catch (e) {}
@@ -422,15 +419,21 @@ Page(
             : zosMedia.codec && zosMedia.codec.OPUS !== undefined
               ? zosMedia.codec.OPUS
               : undefined
-        if (typeof rec.setFormat === 'function' && opusCodec !== undefined) {
+        if (typeof rec.setFormat === 'function') {
+          if (opusCodec === undefined) {
+            const keys = Object.keys(rec.codec || zosMedia.codec || {}).join(',')
+            throw new Error(`Thiếu codec.OPUS (${keys || 'empty'})`)
+          }
           step = 'setFormat'
           rec.setFormat(opusCodec, { target_file: VOICE_DATA_URI })
-        } else if (typeof rec.setFormat === 'function') {
-          throw new Error('Không thấy mã codec.OPUS')
         }
         if (typeof rec.prepare === 'function') {
-          step = 'prepare'
-          rec.prepare()
+          try {
+            rec.prepare()
+          } catch (e) {}
+        }
+        if (typeof rec.start !== 'function') {
+          throw new Error('RECORDER thiếu start()')
         }
         step = 'start'
         rec.start()
