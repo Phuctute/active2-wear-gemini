@@ -63,16 +63,15 @@ const storedCrc =
 page0Copy[22] = page0Copy[23] = page0Copy[24] = page0Copy[25] = 0
 assert.equal(oggCrc32(page0Copy), storedCrc)
 
-// Verify circular screen corner bounds for 466x466 round layout (radius allowance accounts for pill/card corner radius)
+// Verify circular screen corner bounds for 466x466 circle-native layout
 const boxes = [
-  [138, 35, 22, 22, 0],
-  [276, 32, 50, 26, 13],
-  [64, 80, 338, 246, 28],
-  [74, 88, 318, 230, 0],
-  [82, 336, 122, 48, 24],
-  [214, 336, 170, 48, 24],
-  [134, 392, 94, 30, 15],
-  [238, 392, 94, 30, 15]
+  [156, 31, 22, 22, 0],
+  [184, 27, 126, 28, 0],
+  [108, 57, 250, 22, 0],
+  [62, 96, 342, 230, 0],
+  [88, 344, 92, 52, 26],
+  [192, 336, 82, 82, 41],
+  [286, 344, 92, 52, 26]
 ]
 for (const [x, y, w, h, radius] of boxes) {
   const inset = (1 - Math.SQRT1_2) * radius

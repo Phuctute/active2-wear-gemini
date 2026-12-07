@@ -9,8 +9,8 @@ import { modelBadgeLabel, formatConversation } from '../utils/gemini'
 import { bytesToBase64 } from '../utils/ogg-opus'
 
 const SCREEN_SIZE = 466
-const VIEW_W = 318
-const TEXT_W = 308
+const VIEW_W = 358
+const TEXT_W = 342
 const VOICE_DATA_URI = 'data://voice_ask.opus'
 const VOICE_FS_CANDIDATES = ['voice_ask.opus', 'data://voice_ask.opus']
 const MAX_RECORD_SEC = 15
@@ -85,19 +85,19 @@ Page(
         color: 0x2563eb
       })
 
-      // Upper chord header (y: 31..60, centered inside circle)
+      // Upper chord header + live status hint (y: 26..80, centered inside upper circle)
       const sparkle = hmUI.createWidget(hmUI.widget.CANVAS, {
-        x: 138,
-        y: 35,
+        x: 156,
+        y: 31,
         w: 22,
         h: 22
       })
       drawGeminiSparkle(sparkle)
 
       this.titleText = hmUI.createWidget(hmUI.widget.TEXT, {
-        x: 164,
-        y: 31,
-        w: 108,
+        x: 184,
+        y: 27,
+        w: 126,
         h: 28,
         color: 0xf8fafc,
         text_size: 21,
@@ -106,100 +106,75 @@ Page(
         text: 'Gemini H4'
       })
 
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 276,
-        y: 32,
-        w: 50,
-        h: 26,
-        radius: 13,
-        normal_color: 0x1e293b,
-        press_color: 0x334155,
-        color: 0x93c5fd,
-        text_size: 16,
-        text: 'Mới',
-        click_func: () => this.clearChat()
+      this.statusLabel = hmUI.createWidget(hmUI.widget.TEXT, {
+        x: 108,
+        y: 57,
+        w: 250,
+        h: 22,
+        color: 0x64748b,
+        text_size: 15,
+        align_h: hmUI.align.CENTER_H,
+        align_v: hmUI.align.CENTER_V,
+        text: 'Chạm Nói để hỏi · Vuốt đọc'
       })
 
-      // Wide equator chat card & scrollable reader (visual corner r <= 219.8px)
-      hmUI.createWidget(hmUI.widget.FILL_RECT, {
-        x: 64,
-        y: 80,
-        w: 338,
-        h: 246,
-        radius: 28,
-        color: 0x0b1220
-      })
-
+      // Seamless OLED wide-equator scrollable chat reader (no boxy card edges, x: 54..412)
       this.chatContainer = hmUI.createWidget(hmUI.widget.VIEW_CONTAINER, {
-        x: 74,
+        x: 54,
         y: 88,
         w: VIEW_W,
-        h: 230
+        h: 238
       })
       this.chatText = null
 
-      // Primary action row across wider lower chord (y: 336..384, r_max = 213.5px)
+      // Curved 3-button circular dock (7:30 Gõ chữ · 6:00 Mic Orb · 4:30 Mới)
       this.typeBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 82,
-        y: 336,
-        w: 122,
-        h: 48,
-        radius: 24,
-        normal_color: 0x1e293b,
-        press_color: 0x334155,
+        x: 88,
+        y: 344,
+        w: 92,
+        h: 52,
+        radius: 26,
+        normal_color: 0x162032,
+        press_color: 0x26354d,
         color: 0xe2e8f0,
-        text_size: 19,
+        text_size: 18,
         text: 'Gõ chữ',
         click_func: () => this.openPromptInput('')
       })
 
+      this.micHalo = hmUI.createWidget(hmUI.widget.CIRCLE, {
+        center_x: 233,
+        center_y: 377,
+        radius: 46,
+        color: 0x172554
+      })
+
       this.micBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 214,
+        x: 192,
         y: 336,
-        w: 170,
-        h: 48,
-        radius: 24,
+        w: 82,
+        h: 82,
+        radius: 41,
         normal_color: 0x2563eb,
         press_color: 0x1d4ed8,
         color: 0xffffff,
-        text_size: 20,
-        text: 'Nói (Mic)',
+        text_size: 21,
+        text: 'Nói',
         click_func: () => this.toggleVoiceRecord()
       })
 
-      // Tapered quick-prompt chips hugging bottom circle curve (y: 392..422, r_max = 213.4px)
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 134,
-        y: 392,
-        w: 94,
-        h: 30,
-        radius: 15,
-        normal_color: 0x0f172a,
-        press_color: 0x1e293b,
+      this.newBtn = hmUI.createWidget(hmUI.widget.BUTTON, {
+        x: 286,
+        y: 344,
+        w: 92,
+        h: 52,
+        radius: 26,
+        normal_color: 0x162032,
+        press_color: 0x26354d,
         color: 0x93c5fd,
-        text_size: 15,
-        text: 'Dịch Việt',
-        click_func: () => this.openPromptInput('Dịch sang tiếng Việt: ')
-      })
-
-      hmUI.createWidget(hmUI.widget.BUTTON, {
-        x: 238,
-        y: 392,
-        w: 94,
-        h: 30,
-        radius: 15,
-        normal_color: 0x0f172a,
-        press_color: 0x1e293b,
-        color: 0x93c5fd,
-        text_size: 15,
-        text: 'Tóm tắt',
-        click_func: () => {
-          if (this.state.history.length > 0) {
-            this.askQuestion('Tóm tắt 3 ý chính ngắn gọn nhất từ câu trả lời trên')
-          } else {
-            this.openPromptInput('Tóm tắt ngắn gọn: ')
-          }
-        }
+        text_size: 18,
+        text: 'Mới',
+        click_func: () => this.clearChat()
       })
 
       this.renderChat()
@@ -526,18 +501,49 @@ Page(
           }
         } catch (e) {}
       }
+      if (this.statusLabel) {
+        if (this.state.recording) {
+          this.statusLabel.setProperty(hmUI.prop.MORE, {
+            color: 0xfca5a5,
+            text: `Đang nghe ${this.state.recordSec}/${MAX_RECORD_SEC}s · Bấm Gửi`
+          })
+        } else if (this.state.busy) {
+          this.statusLabel.setProperty(hmUI.prop.MORE, {
+            color: 0x93c5fd,
+            text: 'Đang hỏi Gemini...'
+          })
+        } else if (!this.state.hasKey) {
+          this.statusLabel.setProperty(hmUI.prop.MORE, {
+            color: 0xfbbf24,
+            text: 'Chưa có API Key trong Zepp App'
+          })
+        } else {
+          this.statusLabel.setProperty(hmUI.prop.MORE, {
+            color: 0x64748b,
+            text: 'Chạm Nói để hỏi · Vuốt đọc'
+          })
+        }
+      }
+      if (this.micHalo) {
+        try {
+          this.micHalo.setProperty(
+            hmUI.prop.COLOR,
+            this.state.recording ? 0x7f1d1d : this.state.busy ? 0x1e3a8a : 0x172554
+          )
+        } catch (e) {}
+      }
       if (!this.micBtn) return
       if (this.state.recording) {
         this.micBtn.setProperty(hmUI.prop.MORE, {
           normal_color: 0xdc2626,
           press_color: 0xb91c1c,
-          text: `Dừng (${this.state.recordSec}s)`
+          text: `Gửi\n${this.state.recordSec}s`
         })
       } else {
         this.micBtn.setProperty(hmUI.prop.MORE, {
           normal_color: 0x2563eb,
           press_color: 0x1d4ed8,
-          text: this.state.busy ? 'Đang xử lý...' : 'Nói (Mic)'
+          text: this.state.busy ? 'Chờ...' : 'Nói'
         })
       }
     },
@@ -579,17 +585,18 @@ Page(
 
       let body = formatConversation(this.state.history, this.state.busy ? 'pending' : '')
       if (this.state.recording) {
-        body = `Đang thu âm (${this.state.recordSec}/${MAX_RECORD_SEC}s)...\n\nHãy nói câu hỏi rồi bấm nút đỏ "Dừng" để gửi.`
+        body = `Đang thu âm (${this.state.recordSec}/${MAX_RECORD_SEC}s)...\n\nHãy nói câu hỏi của bạn, sau đó bấm nút đỏ "Gửi" ở giữa.`
       } else if (!this.state.hasKey) {
         body = 'Chưa có Gemini API Key\n\nMở Zepp App trên ĐT → Thiết bị → WearGemini → Cài đặt để dán Key miễn phí từ aistudio.google.com/apikey.'
       } else if (this.state.lastError) {
-        body = `${body}\n\n[Lỗi]: ${this.state.lastError}`
+        const cleanErr = String(this.state.lastError).replace(/\s*\(https?:\/\/[^\s)]+\)/g, '')
+        body = `${body}\n\n[Lỗi]: ${cleanErr}`
       }
 
       if (body === this.state.renderedContent && this.chatText) return
       this.state.renderedContent = body
 
-      let textH = 222
+      let textH = 226
       try {
         const layout = hmUI.getTextLayout(body, {
           text_size: 21,
@@ -597,10 +604,10 @@ Page(
           wrapped: 1
         })
         if (layout && typeof layout.height === 'number') {
-          textH = Math.max(222, layout.height + 20)
+          textH = Math.max(226, layout.height + 24)
         }
       } catch (e) {
-        textH = Math.max(222, Math.ceil(body.length / 24) * 28 + 36)
+        textH = Math.max(226, Math.ceil(body.length / 27) * 28 + 36)
       }
 
       if (this.chatText) {
@@ -611,8 +618,8 @@ Page(
       }
 
       this.chatText = this.chatContainer.createWidget(hmUI.widget.TEXT, {
-        x: 5,
-        y: 4,
+        x: 8,
+        y: 8,
         w: TEXT_W,
         h: textH,
         color: 0xf1f5f9,
