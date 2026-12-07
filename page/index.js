@@ -383,10 +383,10 @@ Page(
     requestMicAndStart() {
       try {
         if (typeof queryPermission === 'function' && typeof requestPermission === 'function') {
-          const st = queryPermission({ permissions: ['device:os.audio'] })
+          const st = queryPermission({ permissions: ['device:os.mic'] })
           if (Array.isArray(st) && st[0] === 0) {
             const reqRes = requestPermission({
-              permissions: ['device:os.audio'],
+              permissions: ['device:os.mic'],
               callback: (res) => {
                 if (res && res[0] !== 0) {
                   this.startVoiceRecording()
